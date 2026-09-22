@@ -189,6 +189,7 @@ def test_segments_without_words_omit_the_word_list() -> None:
 def test_missing_ffmpeg_mentions_arch_packages(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     audio = tmp_path / "interview.mp3"
     audio.write_bytes(b"audio")
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr("mlx_transcriber.engines.shutil.which", lambda command: None)
     monkeypatch.setattr(
         "mlx_transcriber.config.read_os_release",
@@ -218,6 +219,7 @@ def test_missing_linux_engine_mentions_pacman(monkeypatch: pytest.MonkeyPatch, t
             raise ImportError("faster_whisper is unavailable")
         return real_import(name, globals, locals, fromlist, level)
 
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.delitem(sys.modules, "faster_whisper", raising=False)
     monkeypatch.setattr("builtins.__import__", guarded)
     monkeypatch.setattr("mlx_transcriber.engines.shutil.which", lambda command: "/usr/bin/ffmpeg")

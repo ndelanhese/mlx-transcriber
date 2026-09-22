@@ -183,6 +183,7 @@ def test_read_os_release(tmp_path: Path) -> None:
 
 
 def test_runtime_report_for_arch(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr("mlx_transcriber.config.current_backend", lambda: "faster-whisper")
     monkeypatch.setattr(
         "mlx_transcriber.config.read_os_release",
@@ -212,6 +213,7 @@ def test_runtime_report_for_arch(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_missing_ffmpeg_on_arch_is_not_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr("mlx_transcriber.config.current_backend", lambda: "faster-whisper")
     monkeypatch.setattr(
         "mlx_transcriber.config.read_os_release",

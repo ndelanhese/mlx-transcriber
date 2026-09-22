@@ -22,6 +22,7 @@ pytestmark = pytest.mark.skipif(not _can_open_window(), reason="Tk has no displa
 def test_linux_window_uses_faster_whisper_controls(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MLX_TRANSCRIBER_BACKEND", raising=False)
     monkeypatch.delenv("MLX_TRANSCRIBER_DEVICE", raising=False)
+    monkeypatch.setattr("mlx_transcriber.ui.sys.platform", "linux")
     monkeypatch.setattr("mlx_transcriber.ui.current_backend", lambda: "faster-whisper")
     app = TranscriberApp()
     try:
