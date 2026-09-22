@@ -3,7 +3,12 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import TYPE_CHECKING, Callable, Iterable
+
+from .config import normalize_language, resolve_model
+
+if TYPE_CHECKING:
+    from .engines import TranscriptionEngine
 
 
 AUDIO_EXTENSIONS = {
@@ -18,20 +23,19 @@ AUDIO_EXTENSIONS = {
     ".opus",
     ".wav",
 }
-DEFAULT_MODEL = "mlx-community/whisper-large-v3-turbo"
-LOW_MEMORY_MODEL = "mlx-community/whisper-large-v3-turbo-q4"
-QUALITY_MODEL = "mlx-community/whisper-large-v3"
 
 
 @dataclass(frozen=True)
 class TranscriptionJob:
     audio_path: Path
     output_dir: Path
-    model: str = DEFAULT_MODEL
+    model: str | None = None
     language: str | None = "Portuguese"
     task: str = "transcribe"
     word_timestamps: bool = False
     verbose: bool = False
+    compute_type: str | None = None
+    device: str = "auto"
 
 
 @dataclass(frozen=True)
@@ -84,9 +88,15 @@ def write_srt(segments: list[dict], path: Path) -> None:
 def transcribe(
     job: TranscriptionJob,
     progress: Callable[[str], None] | None = None,
+    engine: TranscriptionEngine | None = None,
 ) -> TranscriptionOutput:
-    import mlx_whisper
+    if engine is None:
+        from .engines import get_engine
 
+        engine = get_engine()
+
+    language = normalize_language(job.language)
+    model, compute_type = _model_for_job(job, engine.name)
     audio_path = job.audio_path.expanduser().resolve()
     output_root = job.output_dir.expanduser().resolve()
     target_folder = output_root / audio_path.stem
@@ -95,13 +105,15 @@ def transcribe(
     if progress:
         progress(f"Transcribing {audio_path.name}")
 
-    result = mlx_whisper.transcribe(
-        str(audio_path),
-        path_or_hf_repo=job.model,
-        language=job.language,
+    result = engine.transcribe(
+        audio_path,
+        model=model,
+        language=language,
         task=job.task,
         word_timestamps=job.word_timestamps,
         verbose=job.verbose,
+        compute_type=compute_type,
+        device=job.device,
     )
 
     text_path = target_folder / f"{audio_path.stem}.txt"
@@ -125,3 +137,12 @@ def transcribe(
         srt_path=srt_path,
         json_path=json_path,
     )
+
+
+def _model_for_job(job: TranscriptionJob, backend: str) -> tuple[str, str | None]:
+    if job.model:
+        resolved = resolve_model(backend=backend, explicit_model=job.model)
+    else:
+        resolved = resolve_model(backend=backend, preset="balanced")
+    compute_type = job.compute_type if job.compute_type is not None else resolved.compute_type
+    return resolved.model_id, compute_type
