@@ -12,7 +12,7 @@ transcribe:
 	. .venv/bin/activate && python -m mlx_transcriber.cli
 
 check:
-	python3 -m py_compile src/mlx_transcriber/*.py
+	python3 -m compileall -q src/mlx_transcriber tests
 
 test:
 	. .venv/bin/activate && pytest -q

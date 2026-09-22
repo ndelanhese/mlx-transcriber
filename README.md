@@ -1,6 +1,8 @@
 # MLX Transcriber
 
-Local audio transcription for Apple Silicon. Convert one file, multiple files, or entire folders into complete transcripts using MLX Whisper.
+Local audio transcription for macOS and Linux. Convert one file, multiple files, or entire folders into complete transcripts.
+
+macOS on Apple Silicon uses MLX Whisper. Linux, including Arch Linux, uses faster-whisper. Presets, the CLI, the desktop window, and the txt, SRT, and JSON files are the same on both systems.
 
 ## Features
 
@@ -8,19 +10,33 @@ Local audio transcription for Apple Silicon. Convert one file, multiple files, o
 - CLI for repeatable batch transcription
 - Outputs `.txt`, `.srt`, and `.json` for every audio file
 - Balanced, low-memory, and quality model presets
-- Works locally on Mac, with models downloaded from Hugging Face on first run
+- Models downloaded from Hugging Face on first run
 
 ## Requirements
 
-- macOS on Apple Silicon
 - Python 3.10 or newer
 - FFmpeg
+- macOS on Apple Silicon, or Linux
 
-Install FFmpeg:
+### macOS
 
 ```bash
 brew install ffmpeg
 ```
+
+### Arch Linux
+
+```bash
+sudo pacman -S --needed python python-pip ffmpeg tk
+```
+
+`ffmpeg` is required for audio. `tk` is required for the desktop window. The CLI works without `tk`.
+
+CPU transcription works with the pip package. An NVIDIA GPU is used when CUDA is available. Install the NVIDIA driver so `nvidia-smi` works, then use `--device auto` or `--device cuda`. GPU setups also need CUDA 12 and cuDNN 8, as required by CTranslate2.
+
+### Other Linux
+
+Install Python 3.10+, ffmpeg, and the Python Tk bindings from your distribution. Debian and Ubuntu can use `sudo apt install python3-venv ffmpeg python3-tk`.
 
 ## Install
 
@@ -31,6 +47,12 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
 pip install -e .
+```
+
+Check the local setup:
+
+```bash
+mlx-transcriber --check
 ```
 
 For development:
@@ -50,7 +72,7 @@ mlx-transcriber-ui
 You can also run:
 
 ```bash
-python -m mlx_transcriber.ui
+python -m mlx_transcriber.desktop
 ```
 
 ## Run CLI
@@ -73,6 +95,8 @@ Folder:
 mlx-transcriber ~/Audio --recursive --output-dir transcripts
 ```
 
+These commands are the same on macOS and Linux. On Linux, add `--device cpu` or `--device cuda` when you want to choose the device yourself. `auto` uses an NVIDIA GPU when CUDA is available.
+
 ## Model Presets
 
 Balanced default:
@@ -93,15 +117,29 @@ Higher quality:
 mlx-transcriber ~/Audio --preset quality
 ```
 
-Custom MLX model:
+| Preset | macOS model | Linux model |
+| --- | --- | --- |
+| balanced | `mlx-community/whisper-large-v3-turbo` | `large-v3-turbo` |
+| low-memory | `mlx-community/whisper-large-v3-turbo-q4` | `large-v3-turbo` in int8 |
+| quality | `mlx-community/whisper-large-v3` | `large-v3` |
+
+Known preset ids are translated, so an MLX repo from a macOS command still selects the matching Linux model. Any other id is passed to the active backend.
+
+Custom model on macOS:
 
 ```bash
 mlx-transcriber ~/Audio --model mlx-community/whisper-large-v3-turbo-q4
 ```
 
+Custom model on Linux:
+
+```bash
+mlx-transcriber ~/Audio --model large-v3-turbo --device cpu
+```
+
 ## Output
 
-For each audio file, MLX Transcriber creates:
+For each audio file, the transcriber creates:
 
 - `filename.txt`: full transcript
 - `filename.srt`: subtitle timestamps
@@ -109,6 +147,8 @@ For each audio file, MLX Transcriber creates:
 
 ## Notes
 
-First run downloads the selected model. For a Mac M1 Pro with 16 GB RAM, start with `Balanced - large-v3-turbo`. Use `Low memory - large-v3-turbo-q4` if memory pressure is high.
+First run downloads the selected model.
+
+On a Mac M1 Pro with 16 GB RAM, start with `Balanced - large-v3-turbo`. Use `Low memory - large-v3-turbo-q4` if memory pressure is high. On Linux, the low-memory preset is the same size in int8.
 
 Whisper can hallucinate during silence or noisy audio. Review transcripts before using them in legal, medical, financial, or other high-stakes contexts.

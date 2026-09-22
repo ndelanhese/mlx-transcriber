@@ -1,33 +1,41 @@
 from __future__ import annotations
 
 import queue
+import sys
 import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from typing import Callable
 
+from .config import (
+    CUSTOM_PRESET_LABEL,
+    FASTER_WHISPER_BACKEND,
+    app_subtitle,
+    choice_for_label,
+    current_backend,
+    normalize_language,
+    preset_labels,
+    resolve_device,
+    resolve_model,
+    ui_fonts,
+)
 from .core import (
-    DEFAULT_MODEL,
-    LOW_MEMORY_MODEL,
-    QUALITY_MODEL,
     AUDIO_EXTENSIONS,
     TranscriptionJob,
     find_audio_files,
     transcribe,
 )
-
-
-MODEL_PRESETS = {
-    "Balanced - large-v3-turbo": DEFAULT_MODEL,
-    "Low memory - large-v3-turbo-q4": LOW_MEMORY_MODEL,
-    "Quality - large-v3": QUALITY_MODEL,
-    "Custom model": "",
-}
+from .engines import create_engine
+from .errors import TranscriberError
 
 
 class TranscriberApp(tk.Tk):
     def __init__(self) -> None:
+        backend = current_backend()
+        initial_device = resolve_device("auto")
         super().__init__()
+        self.backend = backend
         self.title("MLX Transcriber")
         self.geometry("920x660")
         self.minsize(760, 560)
@@ -35,28 +43,40 @@ class TranscriberApp(tk.Tk):
         self.selected_paths: list[Path] = []
         self.events: queue.Queue[tuple[str, str]] = queue.Queue()
         self.worker: threading.Thread | None = None
+        self.ui_font, self.mono_font = ui_fonts(sys.platform)
+        labels = preset_labels(self.backend)
 
         self.output_dir = tk.StringVar(value=str(Path.cwd() / "transcripts"))
         self.language = tk.StringVar(value="Portuguese")
         self.task = tk.StringVar(value="transcribe")
-        self.model_preset = tk.StringVar(value="Balanced - large-v3-turbo")
+        self.model_preset = tk.StringVar(value=labels[0])
         self.custom_model = tk.StringVar(value="")
+        self.device = tk.StringVar(value=initial_device)
         self.recursive = tk.BooleanVar(value=True)
         self.word_timestamps = tk.BooleanVar(value=False)
 
-        self._build_ui()
+        self._build_ui(labels)
         self.after(100, self._drain_events)
 
-    def _build_ui(self) -> None:
+    def _build_ui(self, labels: list[str]) -> None:
         self.configure(bg="#f6f2ea")
         style = ttk.Style(self)
         style.theme_use("clam")
         style.configure("TFrame", background="#f6f2ea")
         style.configure("Panel.TFrame", background="#fbf8f1", relief="solid", borderwidth=1)
-        style.configure("TLabel", background="#f6f2ea", foreground="#23201c", font=("Avenir Next", 13))
-        style.configure("Title.TLabel", font=("Avenir Next", 30, "bold"), background="#f6f2ea")
-        style.configure("Small.TLabel", font=("Avenir Next", 11), foreground="#665f55", background="#f6f2ea")
-        style.configure("TButton", font=("Avenir Next", 12), padding=(14, 9))
+        style.configure("TLabel", background="#f6f2ea", foreground="#23201c", font=(self.ui_font, 13))
+        style.configure(
+            "Title.TLabel",
+            font=(self.ui_font, 30, "bold"),
+            background="#f6f2ea",
+        )
+        style.configure(
+            "Small.TLabel",
+            font=(self.ui_font, 11),
+            foreground="#665f55",
+            background="#f6f2ea",
+        )
+        style.configure("TButton", font=(self.ui_font, 12), padding=(14, 9))
         style.configure("Accent.TButton", background="#1f5f56", foreground="#fffaf1")
         style.map("Accent.TButton", background=[("active", "#184d46")])
 
@@ -66,11 +86,10 @@ class TranscriberApp(tk.Tk):
         header = ttk.Frame(root)
         header.pack(fill=tk.X)
         ttk.Label(header, text="MLX Transcriber", style="Title.TLabel").pack(anchor=tk.W)
-        ttk.Label(
-            header,
-            text="Local Apple Silicon transcription with text, SRT, and JSON output.",
-            style="Small.TLabel",
-        ).pack(anchor=tk.W, pady=(4, 18))
+        ttk.Label(header, text=app_subtitle(self.backend), style="Small.TLabel").pack(
+            anchor=tk.W,
+            pady=(4, 18),
+        )
 
         body = ttk.Frame(root)
         body.pack(fill=tk.BOTH, expand=True)
@@ -83,7 +102,12 @@ class TranscriberApp(tk.Tk):
         right = ttk.Frame(body, style="Panel.TFrame", padding=18)
         right.grid(row=0, column=1, sticky="nsew")
 
-        ttk.Label(left, text="Audio queue", font=("Avenir Next", 16, "bold"), background="#fbf8f1").pack(anchor=tk.W)
+        ttk.Label(
+            left,
+            text="Audio queue",
+            font=(self.ui_font, 16, "bold"),
+            background="#fbf8f1",
+        ).pack(anchor=tk.W)
         controls = ttk.Frame(left, style="Panel.TFrame")
         controls.pack(fill=tk.X, pady=(12, 10))
         ttk.Button(controls, text="Add files", command=self._add_files).pack(side=tk.LEFT, padx=(0, 8))
@@ -100,23 +124,35 @@ class TranscriberApp(tk.Tk):
             borderwidth=0,
             highlightthickness=1,
             highlightbackground="#d8cfc1",
-            font=("Avenir Next", 12),
+            font=(self.ui_font, 12),
         )
         self.file_list.pack(fill=tk.BOTH, expand=True)
 
-        ttk.Label(right, text="Settings", font=("Avenir Next", 16, "bold"), background="#fbf8f1").pack(anchor=tk.W)
+        ttk.Label(
+            right,
+            text="Settings",
+            font=(self.ui_font, 16, "bold"),
+            background="#fbf8f1",
+        ).pack(anchor=tk.W)
         self._field(right, "Output folder", self.output_dir, self._choose_output)
-        self._combo(right, "Model preset", self.model_preset, list(MODEL_PRESETS))
+        self._combo(right, "Model preset", self.model_preset, [*labels, CUSTOM_PRESET_LABEL])
         self._field(right, "Custom model", self.custom_model, None)
         self._field(right, "Language", self.language, None)
         self._combo(right, "Task", self.task, ["transcribe", "translate"])
+        if self.backend == FASTER_WHISPER_BACKEND:
+            self._combo(right, "Device", self.device, ["auto", "cpu", "cuda"])
 
         checks = ttk.Frame(right, style="Panel.TFrame")
         checks.pack(fill=tk.X, pady=(12, 10))
         ttk.Checkbutton(checks, text="Search folders recursively", variable=self.recursive).pack(anchor=tk.W)
         ttk.Checkbutton(checks, text="Word timestamps in JSON", variable=self.word_timestamps).pack(anchor=tk.W)
 
-        self.start_button = ttk.Button(right, text="Start transcription", style="Accent.TButton", command=self._start)
+        self.start_button = ttk.Button(
+            right,
+            text="Start transcription",
+            style="Accent.TButton",
+            command=self._start,
+        )
         self.start_button.pack(fill=tk.X, pady=(8, 10))
 
         self.progress = ttk.Progressbar(right, mode="determinate")
@@ -129,12 +165,18 @@ class TranscriberApp(tk.Tk):
             fg="#f9f1df",
             insertbackground="#f9f1df",
             borderwidth=0,
-            font=("Menlo", 11),
+            font=(self.mono_font, 11),
             wrap=tk.WORD,
         )
         self.log.pack(fill=tk.BOTH, expand=True)
 
-    def _field(self, parent: ttk.Frame, label: str, var: tk.StringVar, command) -> None:
+    def _field(
+        self,
+        parent: ttk.Frame,
+        label: str,
+        var: tk.StringVar,
+        command: Callable[[], None] | None,
+    ) -> None:
         frame = ttk.Frame(parent, style="Panel.TFrame")
         frame.pack(fill=tk.X, pady=(12, 0))
         ttk.Label(frame, text=label, background="#fbf8f1").pack(anchor=tk.W)
@@ -184,46 +226,75 @@ class TranscriberApp(tk.Tk):
         self.file_list.delete(0, tk.END)
         self.progress["value"] = 0
 
-    def _model(self) -> str:
-        preset = self.model_preset.get()
-        if preset == "Custom model":
-            return self.custom_model.get().strip()
-        return MODEL_PRESETS[preset]
+    def _resolved_model(self):
+        label = self.model_preset.get()
+        if label == CUSTOM_PRESET_LABEL:
+            return resolve_model(backend=self.backend, explicit_model=self.custom_model.get())
+        choice = choice_for_label(label, self.backend)
+        return resolve_model(backend=self.backend, preset=choice.preset)
 
     def _start(self) -> None:
         if self.worker and self.worker.is_alive():
             return
-        model = self._model()
-        if not model:
-            messagebox.showerror("Missing model", "Enter a custom model name or choose a preset.")
+        try:
+            resolved = self._resolved_model()
+            language = normalize_language(self.language.get())
+        except TranscriberError as exc:
+            messagebox.showerror("Cannot start", str(exc))
             return
         files = find_audio_files(self.selected_paths, recursive=self.recursive.get())
         if not files:
             messagebox.showerror("No audio files", "Add audio files or a folder with supported audio files.")
             return
 
+        settings = {
+            "output_dir": Path(self.output_dir.get()),
+            "model": resolved.model_id,
+            "compute_type": resolved.compute_type,
+            "language": language,
+            "task": self.task.get(),
+            "word_timestamps": self.word_timestamps.get(),
+            "device": self.device.get(),
+        }
         self.start_button.configure(state=tk.DISABLED)
         self.progress.configure(maximum=len(files), value=0)
         self.log.delete("1.0", tk.END)
-        self.worker = threading.Thread(target=self._run_jobs, args=(files, model), daemon=True)
+        self.worker = threading.Thread(target=self._run_jobs, args=(files, settings), daemon=True)
         self.worker.start()
 
-    def _run_jobs(self, files: list[Path], model: str) -> None:
-        language = self.language.get().strip()
-        if language.lower() == "auto":
-            language = ""
+    def _run_jobs(self, files: list[Path], settings: dict) -> None:
+        try:
+            engine = create_engine(self.backend)
+        except TranscriberError as exc:
+            self.events.put(("log", f"ERROR: {exc}\n\n"))
+            self.events.put(("done", ""))
+            return
+
+        model_detail = settings["model"]
+        if settings["compute_type"]:
+            model_detail = f"{model_detail} ({settings['compute_type']})"
+        self.events.put(("log", f"Backend: {engine.name}\nModel: {model_detail}\n"))
+        if engine.name == FASTER_WHISPER_BACKEND:
+            self.events.put(("log", f"Device: {settings['device']}\n"))
+
         for index, audio_path in enumerate(files, start=1):
             try:
                 job = TranscriptionJob(
                     audio_path=audio_path,
-                    output_dir=Path(self.output_dir.get()),
-                    model=model,
-                    language=language or None,
-                    task=self.task.get(),
-                    word_timestamps=self.word_timestamps.get(),
+                    output_dir=settings["output_dir"],
+                    model=settings["model"],
+                    language=settings["language"],
+                    task=settings["task"],
+                    word_timestamps=settings["word_timestamps"],
+                    compute_type=settings["compute_type"],
+                    device=settings["device"],
                 )
                 self.events.put(("log", f"[{index}/{len(files)}] {audio_path.name}\n"))
-                output = transcribe(job, progress=lambda message: self.events.put(("log", message + "\n")))
+                output = transcribe(
+                    job,
+                    progress=lambda message: self.events.put(("log", message + "\n")),
+                    engine=engine,
+                )
                 self.events.put(("log", f"Text: {output.text_path}\n\n"))
                 self.events.put(("progress", str(index)))
             except Exception as exc:
@@ -249,10 +320,13 @@ class TranscriberApp(tk.Tk):
 
 
 def main() -> None:
-    app = TranscriberApp()
+    try:
+        app = TranscriberApp()
+    except TranscriberError as exc:
+        print(exc, file=sys.stderr)
+        raise SystemExit(1) from exc
     app.mainloop()
 
 
 if __name__ == "__main__":
     main()
-

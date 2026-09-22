@@ -5,7 +5,7 @@ on:
   pull_request:
 
 jobs:
-  unit:
+  macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -14,5 +14,27 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip pytest
       - run: PYTHONPATH=src pytest -q
-      - run: python -m py_compile src/mlx_transcriber/*.py
+      - run: python -m compileall -q src/mlx_transcriber tests
 
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip pytest
+      - run: PYTHONPATH=src pytest -q
+      - run: python -m compileall -q src/mlx_transcriber tests
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: python -m pip install -e .
+      - name: Import the Linux backend without MLX
+        run: |
+          python -c "import importlib.util, sys
+          import faster_whisper
+          import mlx_transcriber.cli
+          import mlx_transcriber.engines
+          assert importlib.util.find_spec('mlx_whisper') is None
+          assert 'mlx_whisper' not in sys.modules"
+      - run: mlx-transcriber --check
+      - run: pytest -q

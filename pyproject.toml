@@ -4,18 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mlx-transcriber"
-version = "0.1.0"
-description = "Local batch audio transcription for Apple Silicon using MLX Whisper."
+version = "0.2.0"
+description = "Local batch audio transcription for macOS (MLX Whisper) and Linux (faster-whisper)."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "ndelanhese" }]
-keywords = ["whisper", "mlx", "transcription", "apple-silicon", "speech-to-text"]
+keywords = ["whisper", "mlx", "faster-whisper", "transcription", "linux", "arch", "apple-silicon", "speech-to-text"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: MacOS X",
+  "Environment :: X11 Applications",
   "Intended Audience :: End Users/Desktop",
   "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
@@ -23,11 +26,14 @@ classifiers = [
   "Topic :: Multimedia :: Sound/Audio :: Speech",
 ]
 dependencies = [
-  "mlx-whisper",
+  "mlx-whisper; sys_platform == 'darwin'",
+  "faster-whisper>=1.1.0; sys_platform == 'linux'",
   "huggingface_hub[hf_xet]",
 ]
 
 [project.optional-dependencies]
+mac = ["mlx-whisper"]
+linux = ["faster-whisper>=1.1.0"]
 dev = ["pytest>=8"]
 
 [project.urls]
@@ -37,7 +43,7 @@ Issues = "https://github.com/ndelanhese/mlx-transcriber/issues"
 
 [project.scripts]
 mlx-transcriber = "mlx_transcriber.cli:main"
-mlx-transcriber-ui = "mlx_transcriber.ui:main"
+mlx-transcriber-ui = "mlx_transcriber.desktop:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
